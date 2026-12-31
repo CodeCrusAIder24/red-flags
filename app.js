@@ -34,14 +34,14 @@ async function enter(create, name, code){
   busy = true; epoch++;
   const b = $('#f button:not([type=button])'), t = b.textContent; b.disabled = true; b.textContent = 'Verbinde …';
   try {
-    const r = create ? await startHost({name, ...opt}) : await api({do:'join', name, code});
+    const r = create ? await startHost({name, ...opt}) : await api({do:'join', name, code}, 4);
     if (r.error) return say(r.error);
     me = {code:r.code, token:r.token}; store.set('redflag-ich2', me); ver = 0; drawn = ''; kind = 'red';
     history.replaceState(null, '', location.pathname);
-    take(await api({do:'state', ...me})); awake();
+    take(await api({do:'state', ...me}, 2)); awake();
   } catch (e) {
     if (e instanceof Fail) say(e.message);
-    else say(create ? 'Der Raum konnte nicht geöffnet werden. Prüf deine Internetverbindung.' : 'Raum nicht erreichbar. Prüf den Code. Der Host muss das Spiel offen haben.');
+    else say(create ? 'Der Raum konnte nicht geöffnet werden. Prüf deine Internetverbindung.' : 'Raum nicht erreichbar. Stimmt der Code? Der Host muss das Spiel gerade offen auf dem Bildschirm haben.');
   } finally { busy = false; epoch++; if (b.isConnected) { b.disabled = false; b.textContent = t; } }
 }
 

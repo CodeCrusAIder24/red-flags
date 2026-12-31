@@ -3,18 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src https://0.peerjs.com wss://0.peerjs.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src https://0.peerjs.com wss://0.peerjs.com wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884; form-action 'none'; base-uri 'none'">
 <meta name="theme-color" content="#d3122a">
 <title>Red Flag</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <main id="app"></main>
 <div id="msg" role="status" hidden></div>
-<script src="peerjs.min.js"></script>
-<script src="gemeinsam.js"></script>
-<script src="raum.js"></script>
-<script src="verbindung.js"></script>
-<script src="app.js"></script>
+<script src="peerjs.min.js?v=4"></script>
+<script src="paho-mqtt-min.js?v=4"></script>
+<script src="gemeinsam.js?v=4"></script>
+<script src="raum.js?v=4"></script>
+<script src="verbindung.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

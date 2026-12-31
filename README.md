@@ -15,5 +15,6 @@ Die Seite läuft über GitHub Pages (**Settings > Pages**, Branch `main`, Ordner
 
 - Das Handy des Hosts verwaltet den Raum. Es muss das Spiel offen und den Bildschirm an haben.
 - Nach Neuladen oder kurzer Sperre verbinden sich die Handys von selbst wieder.
-- Zum Verbinden nutzt das Spiel den kostenlosen öffentlichen Vermittlungsdienst von PeerJS. Alle brauchen Internet. In manchen Firmen- oder Gastnetzen kann die Verbindung blockiert sein.
-- Die Zettel liegen nur auf den Handys. Das Spiel zeigt nicht an, wer welchen geschrieben hat.
+- Die Handys verbinden sich direkt (vermittelt durch PeerJS). Blockiert ein Netz das, laufen die Nachrichten über öffentliche MQTT-Vermittler (EMQX, HiveMQ). Alle brauchen Internet.
+- Nachrichten über die Vermittler sind mit einem Schlüssel aus dem Raumcode verschlüsselt. Der Code ist kurz, also nichts wirklich Geheimes auf die Zettel schreiben.
+- Die Zettel liegen im Browser des Hosts, nicht in einer Datenbank. Das Spiel zeigt nicht an, wer welchen geschrieben hat.
