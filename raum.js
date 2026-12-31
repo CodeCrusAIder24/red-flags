@@ -3,8 +3,17 @@ const LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ';
 class Fail extends Error {}
 const need = (ok, msg) => { if (!ok) throw new Fail(msg); };
 const token = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2, '0')).join('');
-let room = store.get('redflag-raum2');
-if (room && Date.now() - room.touched > 24 * 60 * 60 * 1000) { room = null; store.set('redflag-raum2', null); }
+const ROOM = 'redflag-raum3', COLLECTION = 'redflag-sammlung';
+let room = store.get(ROOM);
+if (room && Date.now() - room.touched > 24 * 60 * 60 * 1000) { room = null; store.set(ROOM, null); }
+if (!store.get(COLLECTION)) {                      // Zettel aus der vorigen Spielversion in die Sammlung retten
+  const old = store.get('redflag-raum2'), g = {all:emptyPot()};
+  try {
+    for (const k of ['red','green']) { for (const f of old.pot[k]) collect(g, k, f.text, f.by); for (const p of old.players) { for (const f of p[k]) collect(g, k, f.text, p.id); for (const t of p.date[k === 'red' ? 'flags' : 'green']) collect(g, k, t, ''); } }
+    store.set(COLLECTION, g.all);
+  } catch {}
+  store.set('redflag-raum2', null);
+}
 
 function addPlayer(rawName){
   const name = clean(rawName, 20);
@@ -19,33 +28,26 @@ function addPlayer(rawName){
 function removePlayer(pid){
   const p = byId(room, pid);
   if (!p) return;
-  for (const k of ['red','green']) room.pot[k].push(...p[k].map(f => ({text:f.text, by:pid})));   // Zettel bleiben im Topf
+  for (const k of ['red','green']) for (const f of p[k]) collect(room, k, f.text, pid);   // Zettel bleiben in der Sammlung
   if (room.phase === 'draw' && room.order.includes(pid)) {
-    p.date.out = true;
+    if (p.date.flags.length) room.history.push({by:pid, name:p.name, date:p.date, end:'open'});
+    p.date.flags = [];
     if (current(room) === p) advance(room);
-    const now = room.order[room.turn];
-    room.order = room.order.filter(x => x !== pid);
-    room.turn = Math.max(0, room.order.indexOf(now));
-  } else room.order = room.order.filter(x => x !== pid);
+    if (room.phase === 'draw') { const now = room.order[room.turn]; room.order = room.order.filter(x => x !== pid); room.turn = Math.max(0, room.order.indexOf(now)); }
+  }
+  room.order = room.order.filter(x => x !== pid);
   room.players = room.players.filter(x => x !== p);
-  delete room.votes[pid];
-  for (const v of Object.values(room.votes)) delete v[pid];
-  if (room.phase === 'gallery') maybeFinish();
 }
-const voted = p => room.order.every(id => id === p.id || id in (room.votes[p.id] || {}));
-const maybeFinish = () => { if (room.players.every(voted)) room.phase = 'end'; };
-const totals = k => room.pot[k].length + room.players.reduce((n, p) => n + p[k].length, 0);
-const stepOf = () => `${room.phase}-${room.stage}-${room.turn}-${room.drawn}`;
-
+const totals = k => room.all[k].length + room.players.reduce((n, p) => n + p[k].length, 0);
+const stepOf = () => `${room.phase}-${room.moves}`;
 function view(me){
-  const playing = room.phase !== 'write';
+  const on = room.phase === 'draw';
   return {
-    code:room.code, phase:room.phase, per:room.per, greens:room.greens, rounds:room.rounds,
-    stage:room.stage, drawn:room.drawn, turn:room.phase === 'draw' ? room.order[room.turn] : '',
+    code:room.code, phase:room.phase, per:room.per, greens:room.greens, rounds:room.rounds, drawn:room.drawn, moves:room.moves,
+    turn:on ? room.order[room.turn] : '', kind:nextKind(room), left:room.pot.red.length,
     me:{id:me.id, name:me.name, host:me.id === room.host},
-    players:room.players.map(p => ({id:p.id, name:p.name, host:p.id === room.host, red:p.red.length, green:p.green.length, voted:playing && voted(p),
-      date:playing && room.order.includes(p.id) ? p.date : null, votes:room.phase === 'end' && room.order.includes(p.id) ? verdicts(room, p) : null})),
-    mine:{red:me.red, green:me.green}, myDate:me.date, totalRed:totals('red'), totalGreen:totals('green'), myVotes:room.votes[me.id] || {}
+    players:room.players.map(p => ({id:p.id, name:p.name, host:p.id === room.host, red:p.red.length, green:p.green.length, date:on && room.order.includes(p.id) ? p.date : null})),
+    mine:{red:me.red, green:me.green}, myDate:me.date, totalRed:totals('red'), totalGreen:totals('green'), history:room.phase === 'write' ? [] : room.history
   };
 }
 // Ziehen darf, wer dran ist. Der Host darf für jemanden weitermachen, der gerade weg ist.
@@ -62,6 +64,13 @@ const actions = {
     need(text, 'Schreib erst etwas auf den Zettel.');
     me[k].push({id:token(5), text});
   },
+  more(me, b){                                    // mitten im Spiel nachwerfen
+    const k = b.kind === 'green' ? 'green' : 'red', text = clean(b.text, 120);
+    need(room.phase === 'draw', 'Das Spiel läuft gerade nicht.');
+    need(text, 'Schreib erst etwas auf den Zettel.');
+    need(collect(room, k, text, me.id), 'Den Zettel gibt es schon.');
+    if (k === 'red' || room.greens) room.pot[k].push({text, by:me.id});
+  },
   del(me, b){
     need(room.phase === 'write', 'Die Zettel sind schon eingesammelt.');
     for (const k of ['red','green']) me[k] = me[k].filter(f => f.id !== b.id);
@@ -69,41 +78,34 @@ const actions = {
   reroll(me){ need(room.phase === 'write', 'Das Spiel läuft schon.'); me.date = newDate(room); },
   start(me, b, host){
     host(); need(room.phase === 'write', 'Das Spiel läuft schon.');
-    need(room.players.length > 1, 'Ihr müsst mindestens zu zweit sein.');
-    const m = missingText(missing(room, totals('red'), totals('green'))); need(!m, m);
-    for (const p of room.players) for (const k of ['red','green']) { room.pot[k].push(...p[k].map(f => ({text:f.text, by:p.id}))); p[k] = []; }
+    for (const p of room.players) for (const k of ['red','green']) { for (const f of p[k]) collect(room, k, f.text, p.id); p[k] = []; }
+    const lack = lackText(room.players.length, room.all.red.length); need(!lack, lack);
     startDraw(room);
   },
   draw(me, b){ myTurn(me, b); drawFlag(room); },
-  pass(me, b){ myTurn(me, b); need(room.drawn, 'Zieh erst einen Zettel.'); advance(room); },
-  out(me, b){ myTurn(me, b); need(room.stage > 0, 'Aussteigen geht erst bei den Red Flags.'); stepOut(room); },
-  vote(me, b){
-    need(room.phase === 'gallery', 'Die Abstimmung ist vorbei.');
-    need(b.id !== me.id && room.order.includes(b.id), 'Hier kannst du nicht abstimmen.');
-    (room.votes[me.id] ??= {})[b.id] = b.yes === true;
-    maybeFinish();
-  },
-  finish(me, b, host){ host(); need(room.phase === 'gallery', 'Gerade wird nicht abgestimmt.'); room.phase = 'end'; },
+  pass(me, b){ myTurn(me, b); need(room.drawn, 'Zieh erst einen Zettel.'); stay(room); },
+  out(me, b){ myTurn(me, b); need(nextKind(room) === 'red', 'Aussteigen geht erst bei den Red Flags.'); stepOut(room); },
+  finish(me, b, host){ host(); need(room.phase === 'draw', 'Das Spiel ist schon vorbei.'); endGame(room); },
   again(me, b, host){
     host(); need(room.phase === 'end', 'Das Spiel läuft noch.');
-    Object.assign(room, {phase:'write', order:[], stage:0, turn:0, drawn:false, votes:{}});
+    Object.assign(room, {phase:'write', order:[], turn:0, drawn:false, history:[], pot:emptyPot()});
     for (const p of room.players) p.date = newDate(room);
   },
   kick(me, b, host){ host(); need(b.id !== me.id, 'Nutze „Raum verlassen“.'); removePlayer(b.id); },
-  leave(me){ if (me.id === room.host) room = null; else removePlayer(me.id); }
+  leave(me){ if (me.id === room.host) { for (const p of room.players) for (const k of ['red','green']) for (const f of p[k]) collect(room, k, f.text, p.id); keepRoom(); room = null; } else removePlayer(me.id); }
 };
 
-const keepRoom = () => store.set('redflag-raum2', room);
+const keepRoom = () => { store.set(ROOM, room); if (room) store.set(COLLECTION, room.all); };
 function createRoom(o){
   room = {code:Array.from({length:5}, () => LETTERS[crypto.getRandomValues(new Uint32Array(1))[0] % LETTERS.length]).join(''),
-    per:o.per, greens:o.greens, rounds:o.rounds, players:[], pot:{red:[], green:[]}, phase:'write', order:[], stage:0, turn:0, drawn:false, votes:{}, v:1, touched:Date.now()};
+    per:o.per, greens:o.greens, rounds:o.rounds, players:[], all:o.keep && store.get(COLLECTION) || emptyPot(), pot:emptyPot(), phase:'write', order:[], turn:0, drawn:false, moves:0, opening:0, history:[], v:1, touched:Date.now()};
   try { const p = addPlayer(o.name); room.host = p.id; keepRoom(); return {code:room.code, token:p.token}; }
   catch (e) { room = null; throw e; }
 }
 function handle(b){
   try {
     if (!room || b.code !== room.code) return {gone:true, error:'Der Host hat den Raum geschlossen.'};
-    if (b.do === 'join') { const p = addPlayer(b.name); room.v++; room.touched = Date.now(); keepRoom(); return {code:room.code, token:p.token}; }
+    if (b.do === 'join') { const p = addPlayer(b.name); if (room.phase === 'draw') { room.order.push(p.id); if (room.pot.green.length && !room.opening) pick(room, p, 'green'); } room.v++; room.touched = Date.now(); keepRoom(); return {code:room.code, token:p.token}; }
     const me = room.players.find(p => p.token === b.token);
     if (!me) return {gone:true, error:'Du bist nicht mehr in diesem Raum.'};
     if (b.do !== 'state') {

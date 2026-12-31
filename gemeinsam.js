@@ -38,68 +38,80 @@ function face(n){
 let msgTimer;
 function say(t){ const m = $('#msg'); m.textContent = t; m.hidden = false; clearTimeout(msgTimer); msgTimer = setTimeout(() => m.hidden = true, 4000); }
 
-// ---- Spielregeln fürs Ziehen, für beide Spielarten gleich ----
-// g: {players:[{id, name, date}], pot:{red, green}, greens, rounds, order, stage, turn, drawn, phase}
-// Zettel im Topf: {text, by}. stage 0 = Green Flag, 1 bis rounds = Red Flags.
+// ---- Spielregeln, für beide Spielarten gleich ----
+// g: {players:[{id, name, date}], all, pot, greens, rounds, order, turn, drawn, moves, history, phase}
+// all = Sammlung aller Zettel, wächst von Spiel zu Spiel. pot = was im laufenden Spiel noch zu ziehen ist.
+// Zettel: {text, by}. history: abgeschlossene Dates {by, name, date, end:'out'|'done'|'open'}
+const emptyPot = () => ({red:[], green:[]});
 function newDate(g){
   const used = g.players.map(p => p.date?.name), free = NAMES.filter(n => !used.includes(n));
-  return {name:free[rnd(free.length)], age:21 + rnd(19), look:rnd(1e6), green:[], flags:[], out:false};
+  return {name:free[rnd(free.length)] || NAMES[rnd(NAMES.length)], age:21 + rnd(19), look:rnd(1e6), green:[], flags:[]};
 }
 const byId = (g, id) => g.players.find(p => p.id === id);
 const current = g => byId(g, g.order[g.turn]);
-const missing = (g, red, green) => ({red:Math.max(0, g.players.length * g.rounds - red), green:g.greens ? Math.max(0, g.players.length - green) : 0});
-function missingText(m){
-  const l = [m.red && `${m.red} Red Flag${m.red > 1 ? 's' : ''}`, m.green && `${m.green} Green Flag${m.green > 1 ? 's' : ''}`].filter(Boolean);
-  return l.length ? `Es ${m.red + m.green > 1 ? 'fehlen' : 'fehlt'} noch ${l.join(' und ')}.` : '';
+const collect = (g, k, text, by) => {              // in die Sammlung, gleiche Zettel nur einmal
+  if (g.all[k].length >= 1000 || g.all[k].some(f => f.text.toLowerCase() === text.toLowerCase())) return false;
+  g.all[k].push({text, by}); return true;
+};
+const lackText = (people, red) => people < 2 ? 'Es fehlt noch mindestens eine Person.' : red < people ? `Es ${people - red > 1 ? 'fehlen' : 'fehlt'} noch ${people - red} Red Flag${people - red > 1 ? 's' : ''}.` : '';
+const count = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function pick(g, p, k){                            // möglichst keinen eigenen Zettel ziehen
+  const pot = g.pot[k], others = pot.map((f, i) => i).filter(i => pot[i].by !== p.id);
+  p.date[k === 'red' ? 'flags' : 'green'].push(pot.splice(others.length ? others[rnd(others.length)] : rnd(pot.length), 1)[0].text);
 }
 function startDraw(g){
-  for (const p of g.players) Object.assign(p.date, {green:[], flags:[], out:false});
-  Object.assign(g, {phase:'draw', order:g.players.map(p => p.id), stage:g.greens ? 0 : 1, turn:0, drawn:false, votes:{}});
+  g.pot = {red:[...g.all.red], green:g.greens ? [...g.all.green] : []};
+  for (const p of g.players) Object.assign(p.date, {green:[], flags:[]});
+  Object.assign(g, {phase:'draw', order:g.players.map(p => p.id), turn:0, drawn:false, moves:0, history:[], opening:g.pot.green.length >= g.players.length ? g.players.length : 0});
 }
-function drawFlag(g){
-  if (g.drawn) return;
-  const p = current(g), k = g.stage ? 'red' : 'green', pot = g.pot[k];
-  const others = pot.map((f, i) => i).filter(i => pot[i].by !== p.id);     // möglichst keinen eigenen Zettel ziehen
-  const i = others.length ? others[rnd(others.length)] : rnd(pot.length);
-  p.date[g.stage ? 'flags' : 'green'].push(pot.splice(i, 1)[0].text);
-  g.drawn = true;
+const nextKind = g => g.opening > 0 && g.phase === 'draw' && (g.drawn || g.pot.green.length && !current(g).date.green.length) ? 'green' : 'red';   // in der ersten Runde zieht jeder eine Green Flag
+function drawFlag(g){ if (g.drawn) return; pick(g, current(g), nextKind(g)); g.drawn = true; g.moves++; }
+function endGame(g){
+  for (const p of g.players) if (p.date.flags.length) g.history.push({by:p.id, name:p.name, date:p.date, end:'open'});
+  Object.assign(g, {phase:'end', drawn:false, opening:0}); g.moves++;
 }
 function advance(g){
-  g.drawn = false;
-  do {
-    if (++g.turn >= g.order.length) { g.turn = 0; g.stage++; }
-    if (g.stage > g.rounds) { g.phase = 'gallery'; g.turn = 0; return; }
-  } while (current(g).date.out);
+  g.moves++; g.drawn = false; if (g.opening) g.opening--;
+  if (!g.pot.red.length) return endGame(g);
+  g.turn = (g.turn + 1) % g.order.length;
 }
-function stepOut(g){ current(g).date.out = true; advance(g); }
-// Wer will wen daten? Beim eigenen Date zählt, ob man bis zum Schluss dabeigeblieben ist.
-const verdicts = (g, owner) => g.players.filter(p => p === owner || owner.id in (g.votes[p.id] || {})).map(p => ({id:p.id, name:p.name, yes:p === owner ? !owner.date.out : g.votes[p.id][owner.id]}));
+function closeDate(g, end){                        // Date ablegen und sofort ein neues bekommen, samt Green Flag
+  const p = current(g);
+  g.history.push({by:p.id, name:p.name, date:p.date, end});
+  p.date = newDate(g);
+  if (g.pot.green.length && g.pot.red.length) pick(g, p, 'green');
+}
+function stay(g){ if (current(g).date.flags.length >= g.rounds) closeDate(g, 'done'); advance(g); }
+function stepOut(g){ closeDate(g, 'out'); advance(g); }
 
 // ---- Darstellung ----
-function swap(html){                              // neu zeichnen, ohne den Tastaturfokus zu verlieren
-  const f = document.activeElement?.closest?.('[data-a]'), d = f && {...f.dataset};
-  app.innerHTML = html;
-  if (d) [...app.querySelectorAll('[data-a]')].find(x => Object.keys(d).every(k => x.dataset[k] === d[k]))?.focus({preventScroll:true});
+function swap(html, box = app){                   // neu zeichnen, ohne den Tastaturfokus zu verlieren
+  const f = document.activeElement?.closest?.('[data-a]'), d = f && box.contains(f) && {...f.dataset};
+  box.innerHTML = html;
+  if (d) [...box.querySelectorAll('[data-a]')].find(x => Object.keys(d).every(k => x.dataset[k] === d[k]))?.focus({preventScroll:true});
 }
 const small = n => face(n).replace('0 0 520 230', '150 10 220 220');
-const status = p => p.date.out ? `${esc(p.name)} ist raus` : `Das Date von ${esc(p.name)}`;
+const status = x => ({out:`${esc(x.name)} ist ausgestiegen`, done:`${esc(x.name)} hat es durchgezogen`, open:`${esc(x.name)} war noch dabei`})[x.end] || `Das Date von ${esc(x.name)}`;
 const flagRows = (d, isNew) => [...d.green.map(t => [GREEN, t]), ...d.flags.map(t => [FLAG, t])].map(([i, t], n, l) => `<li class="${isNew && n === l.length - 1 ? 'new' : ''}">${i}<span>${esc(t)}</span></li>`).join('');
-const mini = (p, extra = '') => `<article class="paper mini ${p.date.out ? 'gone' : ''}"><div class="row">${small(p.date.look)}<div><h3>${esc(p.date.name)}, ${p.date.age}</h3><p class="small">${status(p)}</p></div></div><ul class="flags">${flagRows(p.date)}</ul>${extra}</article>`;
+const mini = x => `<article class="paper mini ${x.end === 'out' ? 'gone' : ''}"><div class="row">${small(x.date.look)}<div><h3>${esc(x.date.name)}, ${x.date.age}</h3><p class="small">${status(x)}</p></div></div><ul class="flags">${flagRows(x.date)}</ul></article>`;
 function stageView(p, o){                         // große Karte der Person, die gerade dran ist
   const d = p.date, open = o.rounds - d.flags.length;
-  return `<h2>${o.mine ? 'Du bist dran' : `${esc(p.name)} ist dran`}</h2><p>${o.stage ? `Red Flag ${o.stage} von höchstens ${o.rounds}` : 'Zuerst zieht jeder eine Green Flag'}</p>
-    <article class="paper card">${face(d.look)}<div class="in"><h2>${esc(d.name)}, ${d.age}</h2><p>${status(p)}</p><ul class="flags">${flagRows(d, o.isNew)}${o.stage || d.green.length ? '' : '<li class="off"><span>Green Flag</span></li>'}${Array.from({length:open}, (_, i) => `<li class="off"><span>Red Flag ${d.flags.length + i + 1}</span></li>`).join('')}</ul></div></article>`;
+  return `<h2>${o.mine ? 'Du bist dran' : `${esc(p.name)} ist dran`}</h2><p>${o.kind === 'green' ? 'Zuerst zieht jeder eine Green Flag.' : `Noch ${count(o.left, 'Red Flag')} im Topf.`}</p>
+    <article class="paper card">${face(d.look)}<div class="in"><h2>${esc(d.name)}, ${d.age}</h2><p>${status(p)}</p><ul class="flags">${flagRows(d, o.isNew)}${o.kind === 'green' && !d.green.length ? '<li class="off"><span>Green Flag</span></li>' : ''}${Array.from({length:open}, (_, i) => `<li class="off"><span>Red Flag ${d.flags.length + i + 1}</span></li>`).join('')}</ul></div></article>`;
 }
-const drawButtons = g => !g.drawn
-  ? `<button class="wide" data-a="draw">${g.stage ? 'Red Flag ziehen' : 'Green Flag ziehen'}</button>${g.stage ? '<button class="light wide" data-a="out">Aussteigen</button>' : ''}`
-  : `<button class="wide" data-a="pass">${g.stage ? 'Ich bleibe dabei' : 'Weiter'}</button>${g.stage ? '<button class="light wide" data-a="out">Aussteigen</button>' : ''}`;
-const gallery = l => l.length ? `<h2 style="margin-top:18px">Galerie</h2>${l.map(p => mini(p)).join('')}` : '';
+function drawButtons(g, kind, flags){
+  const out = kind === 'red' ? '<button class="light wide" data-a="out">Aussteigen</button>' : '';
+  return !g.drawn ? `<button class="wide" data-a="draw">${kind === 'red' ? 'Red Flag ziehen' : 'Green Flag ziehen'}</button>${out}`
+    : `<button class="wide" data-a="pass">${kind === 'green' ? 'Weiter' : flags >= g.rounds ? 'Date durchziehen' : 'Ich bleibe dabei'}</button>${out}`;
+}
+const gallery = (now, past) => `${now.length ? `<h2 style="margin-top:18px">Gerade am Daten</h2>${now.map(mini).join('')}` : ''}${past.length ? `<h2 style="margin-top:18px">Bisherige Dates</h2>${[...past].reverse().map(mini).join('')}` : ''}`;
+const addBox = () => `<form class="paper stack" id="add"><label>Noch etwas in den Topf werfen<input id="more" maxlength="120" autocomplete="off"></label><div class="two"><button data-k="red">Als Red Flag</button><button data-k="green" class="green">Als Green Flag</button></div></form>`;
 
 // Auswahl im Formular
 const seg = (k, l, now) => `<div class="seg">${l.map(n => `<button type="button" data-a="set" data-k="${k}" data-n="${n}" aria-pressed="${now === n}">${n || 'Keine'}</button>`).join('')}</div>`;
 const settings = v => `<fieldset><legend>Red Flags pro Person</legend>${seg('per', [3,5,10,15], v.per)}</fieldset>
   <fieldset><legend>Green Flags pro Person</legend>${seg('greens', [0,1,3,5], v.greens)}</fieldset>
-  <fieldset><legend>Höchstens so viele Red Flags pro Profil</legend>${seg('rounds', [3,4,5], v.rounds)}</fieldset>`;
+  <fieldset><legend>Red Flags, bis ein Date durchgezogen ist</legend>${seg('rounds', [3,4,5], v.rounds)}</fieldset>`;
 
 // Zettel schreiben: ein Feld, umschaltbar zwischen Red und Green Flags
 let kind = 'red';
@@ -121,14 +133,13 @@ function patchWrite(mine, max, date){                  // mine und max: {red, gr
   return all;
 }
 
-// Auswertung. people = [{name, date, votes:[{name, yes}]}]
-function endHtml(people, buttons){
-  const yes = p => p.votes.filter(v => v.yes).length, rate = p => yes(p) / (p.votes.length || 1);
-  const list = [...people].sort((a, b) => rate(b) - rate(a)), best = list[0];
-  const tops = list.filter(p => rate(p) === rate(best)).map(p => esc(p.date.name));
-  const title = !best || !yes(best) ? 'Niemand bekommt ein Date' : tops.length === 1 ? `${tops[0]} bekommt am ehesten ein Date`
-    : tops.length < 4 ? `${tops.slice(0, -1).join(', ')} und ${tops.at(-1)} liegen vorn` : `${tops.length} Profile liegen gleichauf vorn`;
-  const names = (p, y) => p.votes.filter(v => v.yes === y).map(v => esc(v.name)).join(', ') || 'Niemand';
-  return `<div class="stack"><h2>${title}</h2>${list.map(p => mini(p, `<div class="res"><div><strong>${yes(p)}</strong><b>Daten</b><p>${names(p, true)}</p></div><div><strong>${p.votes.length - yes(p)}</strong><b>Nicht daten</b><p>${names(p, false)}</p></div></div>`)).join('')}
-    <div class="stack" style="margin-top:10px">${buttons}</div></div>`;
+// Rückblick: wer hatte welche Dates, und welche hätte er durchgezogen?
+function endHtml(history, buttons){
+  const people = new Map();
+  for (const x of history) { const p = people.get(x.by) || {name:x.name, list:[], done:0, out:0, open:0}; people.set(x.by, p); p.list.push(x); p[x.end === 'done' ? 'done' : x.end === 'out' ? 'out' : 'open']++; }
+  const l = [...people.values()].sort((a, b) => b.done - a.done || a.out - b.out), max = l[0]?.done || 0, top = l.filter(p => p.done === max).map(p => esc(p.name));
+  const title = !max ? 'Niemand hat ein Date durchgezogen' : top.length === 1 ? `${top[0]} hat am meisten durchgezogen` : `${top.slice(0, -1).join(', ')} und ${top.at(-1)} haben am meisten durchgezogen`;
+  const sum = p => [p.done && `${p.done} durchgezogen`, p.out && `${p.out} ausgestiegen`, p.open && `${p.open} noch offen`].filter(Boolean).join(', ');
+  return `<div class="stack"><h2>${title}</h2><section class="paper"><ul class="who sum">${l.map(p => `<li><span>${esc(p.name)}</span><span>${sum(p)}</span></li>`).join('')}</ul></section>
+    <div class="stack" style="margin:10px 0">${buttons}</div>${l.map(p => `<h2 style="margin-top:14px">${esc(p.name)}</h2>${p.list.map(mini).join('')}`).join('')}</div>`;
 }

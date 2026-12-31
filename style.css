@@ -85,3 +85,7 @@ h3{margin:0;font-size:22px;line-height:1.15;font-weight:800;overflow-wrap:anywhe
 .mini .duo{margin-top:14px}.mini .duo button{min-height:48px;font-size:16px;border:2px solid var(--ink)}
 .mini.gone .row>svg{filter:grayscale(1)}
 .stack>.mini{margin-bottom:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two button{padding:10px 8px;font-size:16px;background:var(--red)}.two .green{background:#17703d}
+.who li span:last-child{text-align:right}
+#msg{pointer-events:none}
+.sum{gap:10px}.sum li{display:block}.sum span{display:block}.who.sum li span:last-child{text-align:left}

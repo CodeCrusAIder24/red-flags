@@ -4,16 +4,16 @@
 // Jede Anfrage hat eine Nummer. Kommt sie doppelt an, führt der Host sie nur einmal aus.
 const PEER_OPTIONS = {};
 const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
-const PREFIX = 'redflag-party-v2-';
+const PREFIX = 'redflag-party-v3-';
 // Zahlen aus fremden Nachrichten immer als Zahlen behandeln
-const NUMBERS = new Set(['per','greens','rounds','stage','red','green','totalRed','totalGreen','age','look','v']);
+const NUMBERS = new Set(['per','greens','rounds','moves','left','red','green','totalRed','totalGreen','age','look','v']);
 const parse = t => JSON.parse(t, (k, v) => NUMBERS.has(k) && !Array.isArray(v) ? Number(v) || 0 : v);
 const limit = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
 
 // ---- Weg 2: Vermittler ----
 async function secrets(code){
   const enc = new TextEncoder(), base = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
-  const bits = new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2', hash:'SHA-256', salt:enc.encode('red-flag-raum'), iterations:200000}, base, 384));
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2', hash:'SHA-256', salt:enc.encode('red-flag-raum-3'), iterations:200000}, base, 384));
   return {key:await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt','decrypt']),
     topic:'rfparty/' + Array.from(bits.slice(32), x => x.toString(16).padStart(2, '0')).join('')};
 }
@@ -121,10 +121,11 @@ function openGuest(code){
   return g;
 }
 function dial(g){                                  // direkten Weg im Hintergrund versuchen
-  if (guest !== g || g.tries++ > 4) return;
+  if (guest !== g) return;
+  g.tries++;
   const peer = g.peer = new Peer(PEER_OPTIONS);
   let over = false;
-  const again = () => { if (over) return; over = true; if (g.peer === peer) g.conn = null; peer.destroy(); clearTimeout(g.timer); g.timer = setTimeout(() => dial(g), 10000); };
+  const again = () => { if (over) return; over = true; if (g.peer === peer) g.conn = null; peer.destroy(); clearTimeout(g.timer); g.timer = setTimeout(() => dial(g), g.tries > 5 ? 30000 : 5000); };
   peer.on('error', again);
   peer.on('open', () => {
     if (g.asked) return; g.asked = true;
