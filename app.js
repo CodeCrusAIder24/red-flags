@@ -2,7 +2,7 @@
 {
 let me = store.get('redflag-ich3');               // {code, token}
 let S = null, ver = 0, step = '', drawn = '', lastTurn = '', myLook = '', busy = false, epoch = 0, failed = 0;
-const opt = {per:5, greens:3, rounds:3, keep:1};
+const opt = {per:3, greens:1, rounds:3, keep:1};
 const url = new URLSearchParams(location.search).get('raum')?.toUpperCase().slice(0, 5) || '';
 
 let lock = null;
@@ -101,10 +101,10 @@ function drawWrite(){
     scrollTo(0, 0);
   }
   patchWrite(S.mine, {red:S.per, green:S.greens}, S.myDate);
-  const need = S.per + S.greens;
-  $('#who').innerHTML = S.players.map(p => `<li><span>${esc(p.name)}${p.host ? ' (Host)' : ''}</span><span>${p.red + p.green} von ${need}</span>${S.me.host && !p.host ? `<button data-a="kick" data-id="${esc(p.id)}" aria-label="${esc(p.name)} entfernen">Entfernen</button>` : ''}</li>`).join('');
+  const need = S.per + S.greens, has = p => Math.min(p.red, S.per) + Math.min(p.green, S.greens);
+  $('#who').innerHTML = S.players.map(p => `<li><span>${esc(p.name)}${p.host ? ' (Host)' : ''}</span><span>${has(p) >= need ? `Bereit, ${p.red + p.green} Zettel` : `${has(p)} von ${need}`}</span>${S.me.host && !p.host ? `<button data-a="kick" data-id="${esc(p.id)}" aria-label="${esc(p.name)} entfernen">Entfernen</button>` : ''}</li>`).join('');
   const lack = lackText(S.players.length, S.totalRed), have = `Im Topf: ${count(S.totalRed, 'Red Flag')} und ${count(S.totalGreen, 'Green Flag')}. ${lack}`;
-  $('#hostBox').innerHTML = S.me.host ? `<p>${have}</p><button data-a="start" ${lack ? 'disabled' : ''}>${S.players.every(p => p.red + p.green >= need) ? 'Einsammeln und starten' : 'Jetzt schon starten'}</button>` : `<p>${have} ${hostName()} startet das Spiel.</p>`;
+  $('#hostBox').innerHTML = S.me.host ? `<p>${have}</p><button data-a="start" ${lack ? 'disabled' : ''}>${S.players.every(p => has(p) >= need) ? 'Einsammeln und starten' : 'Jetzt schon starten'}</button>` : `<p>${have} ${hostName()} startet das Spiel.</p>`;
 }
 function liveView(mine){
   const p = byId(S, S.turn), isNew = !!S.drawn && lastTurn !== step; lastTurn = step;

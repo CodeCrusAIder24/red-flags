@@ -109,26 +109,29 @@ const addBox = () => `<form class="paper stack" id="add"><label>Noch etwas in de
 
 // Auswahl im Formular
 const seg = (k, l, now) => `<div class="seg">${l.map(n => `<button type="button" data-a="set" data-k="${k}" data-n="${n}" aria-pressed="${now === n}">${n || 'Keine'}</button>`).join('')}</div>`;
-const settings = v => `<fieldset><legend>Red Flags pro Person</legend>${seg('per', [3,5,10,15], v.per)}</fieldset>
-  <fieldset><legend>Green Flags pro Person</legend>${seg('greens', [0,1,3,5], v.greens)}</fieldset>
+const settings = v => `<fieldset><legend>Red Flags pro Person, mindestens</legend>${seg('per', [2,3,5,10], v.per)}</fieldset>
+  <fieldset><legend>Green Flags pro Person, mindestens</legend>${seg('greens', [0,1,2,3], v.greens)}</fieldset>
   <fieldset><legend>Red Flags, bis ein Date durchgezogen ist</legend>${seg('rounds', [3,4,5], v.rounds)}</fieldset>`;
 
 // Zettel schreiben: ein Feld, umschaltbar zwischen Red und Green Flags
-let kind = 'red';
+const MOST = 30;                                  // so viele Zettel je Sorte darf eine Person höchstens schreiben
+let kind = 'red', before = {red:0, green:0};
 const dateBox = d => `<div class="paper row">${small(d.look)}<div><p class="small">Dein Date</p><h3>${esc(d.name)}, ${d.age}</h3></div><button class="light" data-a="reroll">Neu würfeln</button></div>`;
-const writeBox = () => `<div id="date"></div><div class="paper stack"><h2 id="h"></h2><div class="seg kind" id="kinds"></div>
+const writeBox = () => `<div id="date"></div><div class="paper stack"><div><h2 id="h"></h2><p id="hint" style="margin-top:6px"></p></div><div class="seg kind" id="kinds"></div>
   <form id="f" class="stack"><label><span id="q"></span><input id="txt" maxlength="120" autocomplete="off"></label><button>Zettel einwerfen</button></form>
   <ul class="notes" id="notes"></ul></div>`;
 function patchWrite(mine, max, date){                  // mine und max: {red, green}
   $('#date').innerHTML = dateBox(date);
-  const full = k => mine[k].length >= max[k];
-  if (full(kind)) kind = !full('red') ? 'red' : !full('green') ? 'green' : kind;
-  const all = full('red') && full('green'), g = kind === 'green';
-  $('#h').textContent = all ? 'Alle Zettel sind drin' : g ? 'Schreib eine Green Flag' : 'Schreib eine Red Flag';
+  const base = k => mine[k].length >= max[k], other = kind === 'red' ? 'green' : 'red';
+  if (base(kind) && before[kind] < max[kind] && !base(other)) kind = other;   // Basis gerade geschafft: weiter zur anderen Sorte
+  before = {red:mine.red.length, green:mine.green.length};
+  const all = base('red') && base('green'), g = kind === 'green';
+  $('#h').textContent = all ? 'Das reicht schon' : g ? 'Schreib eine Green Flag' : 'Schreib eine Red Flag';
+  $('#hint').textContent = all ? 'Du hast noch Ideen? Wirf gern mehr ein, das geht auch während des Spiels.' : '';
   $('#q').textContent = g ? 'Was wäre für dich ein Pluspunkt?' : 'Was würde dich abschrecken?';
   $('#txt').placeholder = g ? 'Kocht jeden Sonntag für alle' : 'Hat zu viel Kontakt mit dem Ex';
-  $('#f').hidden = all; $('#kinds').hidden = !max.green;
-  $('#kinds').innerHTML = [['red','Red Flags'],['green','Green Flags']].map(([k, t]) => `<button type="button" class="${k[0]}" data-a="kind" data-k="${k}" aria-pressed="${!all && kind === k}" ${full(k) ? 'disabled' : ''}><b>${t}</b>${mine[k].length} von ${max[k]}</button>`).join('');
+  $('#f').hidden = mine[kind].length >= MOST; $('#kinds').hidden = !max.green;
+  $('#kinds').innerHTML = [['red','Red Flags'],['green','Green Flags']].map(([k, t]) => `<button type="button" class="${k[0]}" data-a="kind" data-k="${k}" aria-pressed="${kind === k}"><b>${t}</b>${base(k) ? `${mine[k].length} geschrieben` : `${mine[k].length} von ${max[k]}`}</button>`).join('');
   $('#notes').innerHTML = ['red','green'].flatMap(k => mine[k].map((f, i) => `<li>${k === 'red' ? FLAG : GREEN}<span>${esc(f.text ?? f)}</span><button data-a="del" data-k="${k}" data-i="${i}" data-id="${esc(f.id ?? '')}">Löschen</button></li>`).reverse()).join('');
   return all;
 }

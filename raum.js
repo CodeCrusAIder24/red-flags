@@ -60,7 +60,8 @@ const actions = {
   flag(me, b){
     const k = b.kind === 'green' ? 'green' : 'red', text = clean(b.text, 120);
     need(room.phase === 'write', 'Gerade wird nicht geschrieben.');
-    need(me[k].length < (k === 'red' ? room.per : room.greens), 'Davon hast du schon alle geschrieben.');
+    need(k === 'red' || room.greens, 'Dieses Spiel läuft ohne Green Flags.');
+    need(me[k].length < MOST, 'Mehr passen gerade nicht hinein.');
     need(text, 'Schreib erst etwas auf den Zettel.');
     me[k].push({id:token(5), text});
   },

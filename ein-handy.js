@@ -1,7 +1,7 @@
 // Alle an einem Handy: Zettel schreiben, weitergeben, zusammen aufdecken
 {
-const KEY = 'redflag-1', V = 4;
-let G = {v:V, phase:'setup', per:5, greens:3, rounds:3, players:[], turn:0, all:emptyPot(), pot:emptyPot(), mine:emptyPot(), order:[], drawn:false, moves:0, opening:0, history:[]};
+const KEY = 'redflag-1', V = 5;
+let G = {v:V, phase:'setup', per:3, greens:1, rounds:3, players:[], turn:0, all:emptyPot(), pot:emptyPot(), mine:emptyPot(), order:[], drawn:false, moves:0, opening:0, history:[]};
 const keep = () => store.set(KEY, G);
 const max = () => ({red:G.per, green:G.greens});
 const head = () => '<div class="top"><b style="letter-spacing:0">Red Flag</b><button class="plain" data-a="quit">Spiel abbrechen</button></div>';
@@ -83,6 +83,7 @@ const hot = window.claude?.hot;
 hot?.snapshot?.(() => ({G, kind, t:$('#txt')?.value || ''}));
 function start(d){
   const s = d?.G || store.get(KEY);
+  if (s?.v === 4) Object.assign(s, {v:V, per:3, greens:Math.min(s.greens, 1)});
   if (s?.v === V && views[s.phase]) G = {...G, ...s};
   else if (Array.isArray(s?.players)) { for (const n of s.players) add(clean(n?.name ?? n, 20)); for (const k of ['red','green']) for (const f of s.pot?.[k] || []) if (f?.text) collect(G, k, f.text, ''); }   // aus älteren Ständen Namen und Zettel übernehmen
   if (G.phase === 'write' && !d?.G) G.phase = 'pass';             // nach Neuladen keine Zettel offen zeigen
